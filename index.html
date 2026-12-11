@@ -1,0 +1,430 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Архитектура Kaspi Магазин и Service Blueprint Яндекс Еда</title>
+<style>
+  :root {
+    --bg: #ffffff;
+    --surface: #fafafa;
+    --border: #e4e4e7;
+    --border-strong: #a1a1aa;
+    --ink: #18181b;
+    --muted: #52525b;
+    --accent: #18181b;
+    --ok-bg: #ecfdf5; --ok-bd: #86efac; --ok-fg: #166534;
+    --warn-bg: #fefce8; --warn-bd: #fde047; --warn-fg: #854d0e;
+    --err-bg: #fef2f2; --err-bd: #fca5a5; --err-fg: #991b1b;
+    --info-bg: #f0f9ff; --info-bd: #7dd3fc; --info-fg: #075985;
+    --be-bg: #faf5ff; --be-bd: #d8b4fe; --be-fg: #581c87;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    font-family: "Segoe UI", -apple-system, BlinkMacSystemFont, Roboto, Arial, sans-serif;
+    background: var(--bg); color: var(--ink); line-height: 1.48;
+  }
+  header {
+    border-bottom: 2px solid var(--ink);
+    padding: 20px 32px;
+    display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 16px;
+  }
+  header h1 { font-size: 20px; font-weight: 800; letter-spacing: -0.02em; }
+  header p { font-size: 13px; color: var(--muted); margin-top: 2px; }
+  .tabs { display: flex; gap: 8px; }
+  .tab-btn {
+    padding: 9px 16px; font-size: 13px; font-weight: 600; cursor: pointer;
+    border: 1px solid var(--border-strong); background: var(--bg); color: var(--ink); border-radius: 4px;
+  }
+  .tab-btn.active { background: var(--ink); color: #fff; border-color: var(--ink); }
+
+  main { max-width: 1260px; margin: 0 auto; padding: 24px 32px 48px; }
+  .section { display: none; }
+  .section.active { display: block; }
+
+  .controls {
+    display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 14px;
+    padding: 14px 16px; background: var(--surface); border: 1px solid var(--border);
+    border-left: 3px solid var(--ink); margin-bottom: 20px;
+  }
+  .scenario-btns { display: flex; flex-wrap: wrap; gap: 8px; }
+  .sc-btn {
+    padding: 8px 13px; font-size: 12.5px; font-weight: 600; cursor: pointer;
+    border: 1px solid var(--border-strong); background: #fff; color: var(--ink); border-radius: 4px;
+    transition: all 0.15s;
+  }
+  .sc-btn:hover { background: #f4f4f5; }
+  .sc-btn.active { background: var(--ink); color: #fff; border-color: var(--ink); }
+  .sc-btn.seller { border-left: 3px solid #075985; }
+  .sc-btn.buyer { border-left: 3px solid #166534; }
+
+  .fail-toggle {
+    display: flex; align-items: center; gap: 8px; font-size: 13px; font-weight: 600;
+    color: var(--err-fg); cursor: pointer; user-select: none;
+    padding: 6px 12px; background: var(--err-bg); border: 1px solid var(--err-bd); border-radius: 4px;
+  }
+  .fail-toggle input { width: 16px; height: 16px; cursor: pointer; }
+
+  .arch-grid {
+    display: grid; grid-template-columns: 1.25fr 0.95fr; gap: 20px; align-items: start;
+  }
+  @media (max-width: 920px) { .arch-grid { grid-template-columns: 1fr; } }
+
+  .layers { display: flex; flex-direction: column; gap: 12px; }
+  .layer-card {
+    border: 1px solid var(--border); border-left: 4px solid var(--border-strong);
+    padding: 14px 16px; background: #fff; transition: all 0.2s;
+  }
+  .layer-card.lit-client { background: var(--info-bg); border-color: var(--info-bd); border-left-color: var(--info-fg); }
+  .layer-card.lit-ui { background: var(--ok-bg); border-color: var(--ok-bd); border-left-color: var(--ok-fg); }
+  .layer-card.lit-be { background: var(--be-bg); border-color: var(--be-bd); border-left-color: var(--be-fg); }
+  .layer-card.lit-ext { background: var(--warn-bg); border-color: var(--warn-bd); border-left-color: var(--warn-fg); }
+  .layer-card.lit-err { background: var(--err-bg); border-color: var(--err-bd); border-left-color: var(--err-fg); }
+
+  .layer-hdr {
+    display: flex; justify-content: space-between; align-items: center;
+    font-size: 11.5px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.04em;
+    color: var(--muted); margin-bottom: 6px;
+  }
+  .layer-title { font-size: 15px; font-weight: 700; color: var(--ink); margin-bottom: 4px; }
+  .layer-desc { font-size: 13px; color: #27272a; }
+  .db-pill {
+    margin-top: 8px; padding: 7px 10px; background: #fff; border: 1px solid var(--border);
+    font-family: Consolas, monospace; font-size: 11.5px; color: #1e3a8a;
+  }
+
+  .inspector {
+    border: 1px solid var(--ink); background: #fff; display: flex; flex-direction: column;
+  }
+  .insp-hdr {
+    background: var(--ink); color: #fff; padding: 12px 16px;
+    display: flex; justify-content: space-between; align-items: center; font-size: 13px; font-weight: 700;
+  }
+  .status-badge {
+    padding: 3px 8px; border-radius: 3px; font-size: 11.5px; font-family: Consolas, monospace; font-weight: 700;
+  }
+  .status-ok { background: #166534; color: #fff; }
+  .status-err { background: #991b1b; color: #fff; }
+  .insp-body { padding: 14px 16px; display: flex; flex-direction: column; gap: 12px; }
+  .endpoint-bar {
+    font-family: Consolas, monospace; font-size: 12.5px; font-weight: 700;
+    padding: 8px 10px; background: #f4f4f5; border: 1px solid var(--border); color: var(--ink);
+  }
+  .code-lbl { font-size: 11px; font-weight: 700; color: var(--muted); text-transform: uppercase; margin-bottom: 4px; }
+  pre {
+    background: #fafafa; border: 1px solid var(--border); padding: 10px 12px;
+    font-family: Consolas, monospace; font-size: 12px; overflow-x: auto; color: #18181b; line-height: 1.4;
+  }
+  .fallback-box {
+    padding: 10px 12px; border: 1px solid var(--err-bd); background: var(--err-bg);
+    color: var(--err-fg); font-size: 12.5px; display: none;
+  }
+  .fallback-box.show { display: block; }
+
+  /* Service Blueprint Tab */
+  .sb-steps { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 18px; }
+  .sb-btn {
+    padding: 8px 12px; font-size: 12.5px; font-weight: 600; cursor: pointer;
+    border: 1px solid var(--border-strong); background: #fff; border-radius: 4px;
+  }
+  .sb-btn.active { background: var(--ink); color: #fff; border-color: var(--ink); }
+  .sb-cards { display: grid; grid-template-columns: repeat(2, 1fr); gap: 14px; }
+  @media (max-width: 760px) { .sb-cards { grid-template-columns: 1fr; } }
+  .sb-card { border: 1px solid var(--border); border-top: 3px solid var(--ink); padding: 16px 18px; background: #fff; }
+  .sb-card h3 { font-size: 13px; text-transform: uppercase; letter-spacing: 0.04em; margin-bottom: 8px; }
+  .sb-card p { font-size: 14px; color: #27272a; }
+  .sb-front { border-top-color: var(--ok-fg); background: var(--ok-bg); }
+  .sb-back { border-top-color: var(--info-fg); background: var(--info-bg); }
+  .sb-supp { border-top-color: var(--warn-fg); background: var(--warn-bg); }
+  .sb-risk { border-top-color: var(--err-fg); background: var(--err-bg); }
+
+  footer {
+    max-width: 1260px; margin: 0 auto; padding: 16px 32px 32px;
+    border-top: 1px solid var(--border); font-size: 12px; color: var(--muted);
+    display: flex; justify-content: space-between; flex-wrap: wrap; gap: 10px;
+  }
+</style>
+</head>
+<body>
+
+<header>
+  <div>
+    <h1>Tech PM: Интерактивная архитектура и Service Blueprint</h1>
+    <p>Задание 1 (Яндекс Еда) и Задание 2 (Kaspi Магазин) — Abylai Bakhtiyarov</p>
+  </div>
+  <div class="tabs">
+    <button class="tab-btn active" onclick="switchTab('arch', this)">Архитектура: Kaspi Магазин</button>
+    <button class="tab-btn" onclick="switchTab('sb', this)">Service Blueprint: Яндекс Еда</button>
+  </div>
+</header>
+
+<main>
+  <!-- TAB 1: KASPI ARCHITECTURE -->
+  <section id="tab-arch" class="section active">
+    <div class="controls">
+      <div class="scenario-btns" id="sc-btns"></div>
+      <label class="fail-toggle">
+        <input type="checkbox" id="fail-mode" onchange="renderArch()">
+        Симулировать сбой внешней интеграции
+      </label>
+    </div>
+
+    <div class="arch-grid">
+      <div class="layers">
+        <div class="layer-card lit-client">
+          <div class="layer-hdr"><span>Слой 1. Клиент (сторона маркетплейса)</span><span id="l1-tag"></span></div>
+          <div class="layer-title" id="l1-title"></div>
+          <div class="layer-desc" id="l1-desc"></div>
+        </div>
+        <div class="layer-card lit-ui">
+          <div class="layer-hdr"><span>Слой 2. Frontend / UI</span><span>Экран приложения</span></div>
+          <div class="layer-title" id="l2-title"></div>
+          <div class="layer-desc" id="l2-desc"></div>
+        </div>
+        <div class="layer-card lit-be">
+          <div class="layer-hdr"><span>Слой 3. Backend сервис и База данных</span><span id="l3-latency"></span></div>
+          <div class="layer-title" id="l3-title"></div>
+          <div class="layer-desc" id="l3-desc"></div>
+          <div class="db-pill" id="l3-db"></div>
+        </div>
+        <div class="layer-card lit-ext" id="l4-card">
+          <div class="layer-hdr"><span>Слой 4. Внешняя интеграция</span><span id="l4-status"></span></div>
+          <div class="layer-title" id="l4-title"></div>
+          <div class="layer-desc" id="l4-desc"></div>
+        </div>
+      </div>
+
+      <div class="inspector">
+        <div class="insp-hdr">
+          <span>Инспектор REST API контракта</span>
+          <span class="status-badge status-ok" id="http-badge">200 OK</span>
+        </div>
+        <div class="insp-body">
+          <div class="endpoint-bar" id="api-endpoint"></div>
+          <div>
+            <div class="code-lbl">Запрос (Request JSON)</div>
+            <pre id="api-req"></pre>
+          </div>
+          <div>
+            <div class="code-lbl">Ответ (Response JSON)</div>
+            <pre id="api-res"></pre>
+          </div>
+          <div class="fallback-box" id="api-fallback"></div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- TAB 2: YANDEX EDA SERVICE BLUEPRINT -->
+  <section id="tab-sb" class="section">
+    <div class="sb-steps" id="sb-btns"></div>
+    <div class="sb-cards">
+      <div class="sb-card sb-front">
+        <h3>Front Stage (видит и делает клиент)</h3>
+        <p id="sb-front"></p>
+      </div>
+      <div class="sb-card sb-back">
+        <h3>Back Stage (работа за кулисами)</h3>
+        <p id="sb-back"></p>
+      </div>
+      <div class="sb-card sb-supp">
+        <h3>Support Processes (вспомогательные системы)</h3>
+        <p id="sb-supp"></p>
+      </div>
+      <div class="sb-card sb-risk">
+        <h3>Точка сбоя (главный риск этапа)</h3>
+        <p id="sb-risk"></p>
+      </div>
+    </div>
+  </section>
+</main>
+
+<footer>
+  <span>Интерактивный прототип к домашнему заданию Модуля 4 (Tech PM, ProductBee)</span>
+  <span>Обе стороны маркетплейса + симуляция отказов REST API</span>
+</footer>
+
+<script>
+const SCENARIOS = [
+  {
+    id: "buyer_installment",
+    side: "buyer",
+    label: "Покупатель: Рассрочка 0-0-12",
+    l1_tag: "Покупатель",
+    l1_title: "Покупатель (приложение Kaspi.kz)",
+    l1_desc: "Клиент выбрал смартфон у мерчанта и оформляет заказ в рассрочку на 12 месяцев с доставкой в Постомат.",
+    l2_title: "Экран оформления заказа и выбора рассрочки",
+    l2_desc: "Покупатель подтверждает ИИН, срок рассрочки (12 мес.) и нажимает «Оформить заказ».",
+    l3_title: "Сервис заказов и кредитного скоринга (Orders & Credit)",
+    l3_desc: "Резервирует товар на складе мерчанта, проверяет лимит клиента и отправляет заявку на скоринг.",
+    l3_db: "DB orders: order_id=88412, user_id=901, payment_type='installment_12', total=420000, status='APPROVED'",
+    l4_title: "Первое кредитное бюро (ПКБ) и банковское ядро Kaspi",
+    l4_desc: "Мгновенная проверка кредитной истории по ИИН и одобрение лимита рассрочки за 400 мс.",
+    endpoint: "POST /api/v1/orders/checkout",
+    req: { user_id: 901, sku_id: "IPH16-128", merchant_id: 45, payment_type: "installment_12", total_kzt: 420000, postomat_id: "ALA-104" },
+    res_ok: { status: "APPROVED", order_id: 88412, monthly_payment_kzt: 35000, cell_reserved: true },
+    res_err: { error_code: "CREDIT_DECLINED", http_status: 422, message: "Скоринг ПКБ не одобрил лимит рассрочки" },
+    err_code: "422 Unprocessable",
+    fallback: "Запасной сценарий: резерв товара удерживается 10 минут, на экране покупателя сразу предлагается оплатить с Kaspi Gold или уменьшить срок рассрочки до 3 месяцев."
+  },
+  {
+    id: "buyer_postomat",
+    side: "buyer",
+    label: "Покупатель: Забор из Постомата",
+    l1_tag: "Покупатель",
+    l1_title: "Покупатель у Kaspi Постомата",
+    l1_desc: "Клиент получил пуш о доставке, подошел к Постомату и сканирует QR-код на экране ячейки.",
+    l2_title: "Экран заказа: QR-сканер и статус получения",
+    l2_desc: "Приложение считывает QR терминала и отправляет команду на открытие нужной ячейки.",
+    l3_title: "Сервис доставки и Постоматов (Fulfillment Service)",
+    l3_desc: "Сверяет права доступа клиента к заказу, отправляет сигнал IoT-контроллеру и закрывает доставку.",
+    l3_db: "DB shipments: shipment_id=5521, postomat_id='ALA-104', cell='B-12', status='PICKED_UP'",
+    l4_title: "Kaspi Постомат (IoT-замок) + ОФД (фискальный чек)",
+    l4_desc: "Открытие электронного замка ячейки B-12 и автоматическая отправка фискального чека в налоговую.",
+    endpoint: "POST /api/v1/shipments/5521/open-cell",
+    req: { user_id: 901, qr_token: "ala104-99f2a", order_id: 88412 },
+    res_ok: { cell_opened: "B-12", receipt_url: "https://ofd.kz/check/88412", order_status: "COMPLETED" },
+    res_err: { error_code: "LOCKER_OFFLINE", http_status: 503, message: "Нет связи с контроллером Постомата ALA-104" },
+    err_code: "503 Unavailable",
+    fallback: "Запасной сценарий: приложение выдает одноразовый 6-значный PIN-код для ручного ввода на экране Постомата и создает тикет технику."
+  },
+  {
+    id: "seller_stock",
+    side: "seller",
+    label: "Продавец: Обновление остатков",
+    l1_tag: "Продавец",
+    l1_title: "Продавец / Мерчант (кабинет Kaspi Pay)",
+    l1_desc: "Магазин обновил цены и количество товаров в своей учетной системе и выгружает прайс-лист.",
+    l2_title: "Кабинет продавца: Загрузка прайса (XML / Excel)",
+    l2_desc: "Отображает статус импорта, количество активных позиций и предупреждения об ошибках цен.",
+    l3_title: "Сервис каталога и поиска (Catalog Service)",
+    l3_desc: "Валидирует прайс, обновляет остатки в БД и переиндексирует поисковую выдачу для покупателей.",
+    l3_db: "DB offers: sku_id='IPH16-128', merchant_id=45, price=420000, stock_qty=14, updated_at=NOW()",
+    l4_title: "Внешняя ERP продавца (1С / МойСклад XML-фид)",
+    l4_desc: "Автоматический обмен остатками каждые 15 минут, чтобы исключить продажу отсутствующего товара.",
+    endpoint: "PUT /api/v1/merchant/45/offers/bulk",
+    req: { merchant_id: 45, warehouse_id: "WH-01", offers: [{ sku_id: "IPH16-128", price: 420000, stock_qty: 14 }] },
+    res_ok: { updated: 1, rejected: 0, search_index_synced: true },
+    res_err: { error_code: "FEED_SCHEMA_INVALID", http_status: 400, message: "Отрицательный остаток или пустая цена в XML" },
+    err_code: "400 Bad Request",
+    fallback: "Запасной сценарий: невалидные позиции не ломают весь прайс, а остаются на старых остатках; продавцу приходит пуш со списком строк с ошибкой."
+  },
+  {
+    id: "seller_payout",
+    side: "seller",
+    label: "Продавец: Отгрузка и выплата",
+    l1_tag: "Продавец",
+    l1_title: "Продавец (упаковка и передача курьеру)",
+    l1_desc: "Мерчант подтверждает заказ, печатает накладную и передает посылку в Kaspi Доставку.",
+    l2_title: "Кабинет продавца: Заказы на передачу и Финансы",
+    l2_desc: "После выдачи заказа клиенту продавец видит удержанную комиссию и зачисление на счет.",
+    l3_title: "Сервис биллинга и расчетов (Merchant Billing)",
+    l3_desc: "Рассчитывает комиссию маркетплейса и доставку, формирует платежное поручение и выписывает ЭСФ.",
+    l3_db: "DB payouts: payout_id=3310, merchant_id=45, gross=420000, commission=46200, net_sum=373800",
+    l4_title: "Банковское ядро Kaspi Pay + ИС ЭСФ (налоговая)",
+    l4_desc: "Перевод чистой выручки на расчетный счет ИП/ТОО и отправка электронной счет-фактуры.",
+    endpoint: "POST /api/v1/merchant/45/payouts/settle",
+    req: { order_id: 88412, merchant_id: 45, gross_kzt: 420000, commission_rate: 0.11 },
+    res_ok: { payout_id: 3310, net_kzt: 373800, esf_status: "SENT", settled_to: "KZ44722S0000123456" },
+    res_err: { error_code: "ESF_GATEWAY_TIMEOUT", http_status: 504, message: "Портал ИС ЭСФ не отвечает более 10 секунд" },
+    err_code: "504 Timeout",
+    fallback: "Запасной сценарий: деньги зачисляются продавцу без задержки, а отправка ЭСФ ставится в очередь повторных попыток (retry) с уведомлением бухгалтеру."
+  }
+];
+
+const SB_STEPS = [
+  { t: "1. Вход и адрес", f: "Открывает Яндекс Еду, входит через Яндекс ID, ставит точку доставки на карте.", b: "Проверка токена сессии, геокодирование координат, определение доступной зоны доставки.", s: "Яндекс ID (авторизация), Яндекс Карты (геокодер и полигоны зон).", r: "Неточная геолокация в новых ЖК или неверно указанный подъезд." },
+  { t: "2. Выбор ресторана", f: "Смотрит ленту ресторанов, фильтрует по времени доставки, открывает меню.", b: "Ранжирование выдачи по расстоянию и рейтингу, загрузка актуального меню и стоп-листов.", s: "Сервис каталога, синхронизация с кассами ресторанов (iiko, r_keeper).", r: "Блюдо показано в меню, но уже закончилось на кухне из-за устаревшего стоп-листа." },
+  { t: "3. Сборка корзины", f: "Добавляет блюда, выбирает допы, видит стоимость доставки и расчетное время (ETA).", b: "Динамический расчет цены доставки с учетом спроса и погоды, проверка минимальной суммы.", s: "Сервис ценообразования (surge pricing), сервис промокодов и Яндекс Плюс.", r: "Резкий скачок цены доставки в момент оформления вызывает уход клиента." },
+  { t: "4. Оплата заказа", f: "Выбирает карту или Яндекс Пэй, подтверждает списание и оформляет заказ.", b: "Холдирование суммы на карте, антифрод-проверка транзакции, создание записи заказа в БД.", s: "Яндекс Пэй, платежный шлюз (эквайринг), антифрод-система, ОФД.", r: "Отказ банка-эмитента или тайм-аут платежного шлюза при списании." },
+  { t: "5. Подтверждение кухней", f: "Видит статус «Ждем подтверждения от ресторана».", b: "Отправка заказа на планшет ресторана или напрямую в кассу, запуск таймера автоотмены (5 мин).", s: "Сервис управления заказами (OMS), интеграция с POS-системами ресторанов.", r: "Ресторан перегружен и не подтвердил заказ вовремя — происходит автоотмена." },
+  { t: "6. Поиск курьера", f: "Видит статус «Ресторан готовит, ищем курьера».", b: "Алгоритм диспетчеризации подбирает ближайшего курьера с учетом прогноза времени готовки.", s: "Диспетчер курьеров (routing), приложение Яндекс Про, модель прогноза готовки.", r: "Нехватка курьеров в час пик — готовая еда остывает на раздаче." },
+  { t: "7. Готовка и забор", f: "Видит имя курьера и статус «Курьер забирает заказ».", b: "Повар отмечает готовность, курьер сверяет номер и фото чека, меняет статус в Яндекс Про.", s: "Яндекс Про (трекинг курьера), система контроля качества упаковки.", r: "Ресторан перепутал пакеты или забыл положить приборы/соус." },
+  { t: "8. Доставка и карта", f: "Следит за курьером на карте в реальном времени, получает пуш о прибытии.", b: "Потоковая передача GPS курьера, пересчет ETA, подмена номера при звонке.", s: "Яндекс Карты (маршрутизация), сервис пуш-уведомлений, облачная телефония.", r: "Пробки, сбой GPS или курьер не может дозвониться до клиента." },
+  { t: "9. Получение и отзыв", f: "Забирает заказ, получает электронный чек, ставит оценку или пишет в поддержку.", b: "Финальное списание (capture), начисление выплаты ресторану и курьеру, разбор жалобы.", s: "Биллинг партнеров, CRM поддержки, система автокомпенсаций (возврат/промокод).", r: "Холодная еда или неполный заказ — потеря клиента без быстрой компенсации." }
+];
+
+let curSc = 0;
+let curSb = 0;
+
+function init() {
+  const scWrap = document.getElementById("sc-btns");
+  SCENARIOS.forEach((sc, i) => {
+    const b = document.createElement("button");
+    b.className = `sc-btn ${sc.side}` + (i === 0 ? " active" : "");
+    b.textContent = sc.label;
+    b.onclick = () => { curSc = i; updateScButtons(); renderArch(); };
+    scWrap.appendChild(b);
+  });
+
+  const sbWrap = document.getElementById("sb-btns");
+  SB_STEPS.forEach((st, i) => {
+    const b = document.createElement("button");
+    b.className = "sb-btn" + (i === 0 ? " active" : "");
+    b.textContent = st.t;
+    b.onclick = () => { curSb = i; updateSbButtons(); renderSb(); };
+    sbWrap.appendChild(b);
+  });
+
+  renderArch();
+  renderSb();
+}
+
+function updateScButtons() {
+  document.querySelectorAll("#sc-btns .sc-btn").forEach((b, i) => b.classList.toggle("active", i === curSc));
+}
+function updateSbButtons() {
+  document.querySelectorAll("#sb-btns .sb-btn").forEach((b, i) => b.classList.toggle("active", i === curSb));
+}
+
+function renderArch() {
+  const sc = SCENARIOS[curSc];
+  const fail = document.getElementById("fail-mode").checked;
+  document.getElementById("l1-tag").textContent = sc.l1_tag;
+  document.getElementById("l1-title").textContent = sc.l1_title;
+  document.getElementById("l1-desc").textContent = sc.l1_desc;
+  document.getElementById("l2-title").textContent = sc.l2_title;
+  document.getElementById("l2-desc").textContent = sc.l2_desc;
+  document.getElementById("l3-title").textContent = sc.l3_title;
+  document.getElementById("l3-desc").textContent = sc.l3_desc;
+  document.getElementById("l3-db").textContent = sc.l3_db;
+  document.getElementById("l3-latency").textContent = fail ? "Ошибка интеграции" : "180 мс";
+
+  const l4 = document.getElementById("l4-card");
+  l4.className = "layer-card " + (fail ? "lit-err" : "lit-ext");
+  document.getElementById("l4-title").textContent = sc.l4_title;
+  document.getElementById("l4-desc").textContent = sc.l4_desc;
+  document.getElementById("l4-status").textContent = fail ? "СБОЙ" : "ОК";
+
+  document.getElementById("api-endpoint").textContent = sc.endpoint;
+  document.getElementById("api-req").textContent = JSON.stringify(sc.req, null, 2);
+  document.getElementById("api-res").textContent = JSON.stringify(fail ? sc.res_err : sc.res_ok, null, 2);
+
+  const badge = document.getElementById("http-badge");
+  badge.textContent = fail ? sc.err_code : "200 OK";
+  badge.className = "status-badge " + (fail ? "status-err" : "status-ok");
+
+  const fb = document.getElementById("api-fallback");
+  fb.textContent = sc.fallback;
+  fb.classList.toggle("show", fail);
+}
+
+function renderSb() {
+  const st = SB_STEPS[curSb];
+  document.getElementById("sb-front").textContent = st.f;
+  document.getElementById("sb-back").textContent = st.b;
+  document.getElementById("sb-supp").textContent = st.s;
+  document.getElementById("sb-risk").textContent = st.r;
+}
+
+function switchTab(id, btn) {
+  document.querySelectorAll(".section").forEach(s => s.classList.remove("active"));
+  document.getElementById("tab-" + id).classList.add("active");
+  document.querySelectorAll(".tab-btn").forEach(b => b.classList.remove("active"));
+  btn.classList.add("active");
+}
+
+init();
+</script>
+</body>
+</html>
