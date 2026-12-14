@@ -150,10 +150,10 @@
 <header>
   <div>
     <h1>Tech PM: Интерактивная архитектура и Service Blueprint</h1>
-    <p>Задание 1 (Яндекс Еда) и Задание 2 (Kaspi Магазин) — Abylai Bakhtiyarov</p>
+    <p>Задание 1 (Яндекс Еда) и Задание 2 (Kaspi Магазин и эквайринг Kaspi Pay) — Abylai Bakhtiyarov</p>
   </div>
   <div class="tabs">
-    <button class="tab-btn active" onclick="switchTab('arch', this)">Архитектура: Kaspi Магазин</button>
+    <button class="tab-btn active" onclick="switchTab('arch', this)">Архитектура: Kaspi Магазин и Pay</button>
     <button class="tab-btn" onclick="switchTab('sb', this)">Service Blueprint: Яндекс Еда</button>
   </div>
 </header>
@@ -202,11 +202,11 @@
         <div class="insp-body">
           <div class="endpoint-bar" id="api-endpoint"></div>
           <div>
-            <div class="code-lbl">Запрос (Request JSON)</div>
+            <div class="code-lbl" id="req-lbl">Запрос (Request JSON:API / XML)</div>
             <pre id="api-req"></pre>
           </div>
           <div>
-            <div class="code-lbl">Ответ (Response JSON)</div>
+            <div class="code-lbl">Ответ (Response)</div>
             <pre id="api-res"></pre>
           </div>
           <div class="fallback-box" id="api-fallback"></div>
@@ -247,88 +247,158 @@
 <script>
 const SCENARIOS = [
   {
-    id: "buyer_installment",
+    id: "buyer_order_v2",
     side: "buyer",
-    label: "Покупатель: Рассрочка 0-0-12",
-    l1_tag: "Покупатель",
-    l1_title: "Покупатель (приложение Kaspi.kz)",
-    l1_desc: "Клиент выбрал смартфон у мерчанта и оформляет заказ в рассрочку на 12 месяцев с доставкой в Постомат.",
-    l2_title: "Экран оформления заказа и выбора рассрочки",
-    l2_desc: "Покупатель подтверждает ИИН, срок рассрочки (12 мес.) и нажимает «Оформить заказ».",
-    l3_title: "Сервис заказов и кредитного скоринга (Orders & Credit)",
-    l3_desc: "Резервирует товар на складе мерчанта, проверяет лимит клиента и отправляет заявку на скоринг.",
-    l3_db: "DB orders: order_id=88412, user_id=901, payment_type='installment_12', total=420000, status='APPROVED'",
-    l4_title: "Первое кредитное бюро (ПКБ) и банковское ядро Kaspi",
-    l4_desc: "Мгновенная проверка кредитной истории по ИИН и одобрение лимита рассрочки за 400 мс.",
-    endpoint: "POST /api/v1/orders/checkout",
-    req: { user_id: 901, sku_id: "IPH16-128", merchant_id: 45, payment_type: "installment_12", total_kzt: 420000, postomat_id: "ALA-104" },
-    res_ok: { status: "APPROVED", order_id: 88412, monthly_payment_kzt: 35000, cell_reserved: true },
-    res_err: { error_code: "CREDIT_DECLINED", http_status: 422, message: "Скоринг ПКБ не одобрил лимит рассрочки" },
-    err_code: "422 Unprocessable",
-    fallback: "Запасной сценарий: резерв товара удерживается 10 минут, на экране покупателя сразу предлагается оплатить с Kaspi Gold или уменьшить срок рассрочки до 3 месяцев."
+    label: "1. Заказ 0-0-12 (Merchant API v2)",
+    l1_tag: "Покупатель + Продавец",
+    l1_title: "SuperApp Kaspi.kz (kz.kaspi.mobile) и Кабинет продавца (kaspi.kz/mc)",
+    l1_desc: "Покупатель оформил смартфон в рассрочку 0-0-12 на kaspi.market.kz; ERP продавца забирает новый заказ через официальный Kaspi Merchant API v2.",
+    l2_title: "Витрина kaspi.market.kz -> Заказы в mc.shop.kaspi.kz",
+    l2_desc: "После одобрения банком заказ получает state=NEW, status=APPROVED_BY_BANK и появляется в кабинете продавца и по API.",
+    l3_title: "Сервис заказов и скоринга (shop/api/v2/orders, JSON:API)",
+    l3_desc: "Аутентификация по X-Auth-Token, формат application/vnd.api+json. Возвращает заказ, позиции (/entries) и точку выдачи (/pointOfService).",
+    l3_db: "DB orders: code='408841290', state='NEW', status='APPROVED_BY_BANK', paymentMode='PREPAID', deliveryMode='KASPI_DELIVERY'",
+    l4_title: "ПКБ / ГКБ (скоринг рассрочки) + Банковское ядро АО Kaspi Bank",
+    l4_desc: "Проверка ИИН через ГБД ФЛ и кредитного лимита в ПКБ до передачи заказа мерчанту.",
+    endpoint: "GET https://kaspi.kz/shop/api/v2/orders?filter[orders][state]=NEW&filter[orders][status]=APPROVED_BY_BANK",
+    req: "Headers:\n  Content-Type: application/vnd.api+json\n  X-Auth-Token: <merchant_token_from_mc.shop.kaspi.kz>\n\nQuery:\n  page[number]=0&page[size]=20\n  filter[orders][state]=NEW\n  filter[orders][status]=APPROVED_BY_BANK",
+    res_ok: {
+      data: [{
+        type: "orders",
+        id: "MjM0NTY3ODkw",
+        attributes: {
+          code: "408841290",
+          totalPrice: 420000,
+          state: "NEW",
+          status: "APPROVED_BY_BANK",
+          deliveryMode: "KASPI_DELIVERY",
+          isKaspiDelivery: true
+        }
+      }]
+    },
+    res_err: {
+      errors: [{
+        status: "401",
+        title: "Unauthorized",
+        detail: "X-Auth-Token истек или отозван в mc.shop.kaspi.kz (Настройки -> Токен API)"
+      }]
+    },
+    err_code: "401 Unauthorized",
+    fallback: "Запасной сценарий: если токен истек или ПКБ перевел заказ в SIGN_REQUIRED, интеграция шлет алерт менеджеру и не теряет заказ — статус дотягивается после обновления токена."
   },
   {
-    id: "buyer_postomat",
-    side: "buyer",
-    label: "Покупатель: Забор из Постомата",
-    l1_tag: "Покупатель",
-    l1_title: "Покупатель у Kaspi Постомата",
-    l1_desc: "Клиент получил пуш о доставке, подошел к Постомату и сканирует QR-код на экране ячейки.",
-    l2_title: "Экран заказа: QR-сканер и статус получения",
-    l2_desc: "Приложение считывает QR терминала и отправляет команду на открытие нужной ячейки.",
-    l3_title: "Сервис доставки и Постоматов (Fulfillment Service)",
-    l3_desc: "Сверяет права доступа клиента к заказу, отправляет сигнал IoT-контроллеру и закрывает доставку.",
-    l3_db: "DB shipments: shipment_id=5521, postomat_id='ALA-104', cell='B-12', status='PICKED_UP'",
-    l4_title: "Kaspi Постомат (IoT-замок) + ОФД (фискальный чек)",
-    l4_desc: "Открытие электронного замка ячейки B-12 и автоматическая отправка фискального чека в налоговую.",
-    endpoint: "POST /api/v1/shipments/5521/open-cell",
-    req: { user_id: 901, qr_token: "ala104-99f2a", order_id: 88412 },
-    res_ok: { cell_opened: "B-12", receipt_url: "https://ofd.kz/check/88412", order_status: "COMPLETED" },
-    res_err: { error_code: "LOCKER_OFFLINE", http_status: 503, message: "Нет связи с контроллером Постомата ALA-104" },
+    id: "seller_assemble_postomat",
+    side: "seller",
+    label: "2. Сборка и Kaspi Postomat",
+    l1_tag: "Продавец -> Покупатель",
+    l1_title: "Склад мерчанта (mc.shop.kaspi.kz) и Kaspi Postomat",
+    l1_desc: "Продавец подтверждает сборку заказа (ASSEMBLE), печатает накладную и передает посылку в Kaspi Доставку для ячейки Постомата.",
+    l2_title: "Кабинет продавца: Передача в Kaspi Доставку + Экран Постомата",
+    l2_desc: "В mc.shop.kaspi.kz формируется накладная; покупатель получает пуш в delivery.kaspi.kz и открывает ячейку по QR или X-Security-Code.",
+    l3_title: "Сервис исполнения и Постоматов (Fulfillment + delivery.kaspi.kz)",
+    l3_desc: "POST /shop/api/v2/orders переводит заказ в ASSEMBLE (numberOfSpace=1), бронирует ячейку Постомата и контролирует SLA отгрузки.",
+    l3_db: "DB shipments: order_code='408841290', status='ASSEMBLE', numberOfSpace=1, postomat_id='ALA-104', cell='B-12'",
+    l4_title: "Kaspi Postomat (IoT-контроллер замка) + Kaspi ОФД",
+    l4_desc: "Электронный замок открывает ячейку по QR, статус переходит в COMPLETED, чек фискализируется в КГД МФ РК.",
+    endpoint: "POST https://kaspi.kz/shop/api/v2/orders",
+    req: {
+      data: {
+        type: "orders",
+        id: "MjM0NTY3ODkw",
+        attributes: {
+          status: "ASSEMBLE",
+          numberOfSpace: "1"
+        }
+      }
+    },
+    res_ok: {
+      data: {
+        type: "orders",
+        id: "MjM0NTY3ODkw",
+        attributes: {
+          code: "408841290",
+          status: "ASSEMBLE",
+          state: "KASPI_DELIVERY",
+          waybillReady: true
+        }
+      }
+    },
+    res_err: {
+      errors: [{
+        status: "503",
+        code: "POSTOMAT_CELL_OFFLINE",
+        detail: "Потеря связи с IoT-контроллером Постомата ALA-104 при выдаче"
+      }]
+    },
     err_code: "503 Unavailable",
-    fallback: "Запасной сценарий: приложение выдает одноразовый 6-значный PIN-код для ручного ввода на экране Постомата и создает тикет технику."
+    fallback: "Запасной сценарий: приложение выдает резервный код выдачи для локальной валидации на терминале Постомата и создает тикет инженеру без отмены заказа."
   },
   {
-    id: "seller_stock",
+    id: "seller_xml_feed",
     side: "seller",
-    label: "Продавец: Обновление остатков",
-    l1_tag: "Продавец",
-    l1_title: "Продавец / Мерчант (кабинет Kaspi Pay)",
-    l1_desc: "Магазин обновил цены и количество товаров в своей учетной системе и выгружает прайс-лист.",
-    l2_title: "Кабинет продавца: Загрузка прайса (XML / Excel)",
-    l2_desc: "Отображает статус импорта, количество активных позиций и предупреждения об ошибках цен.",
-    l3_title: "Сервис каталога и поиска (Catalog Service)",
-    l3_desc: "Валидирует прайс, обновляет остатки в БД и переиндексирует поисковую выдачу для покупателей.",
-    l3_db: "DB offers: sku_id='IPH16-128', merchant_id=45, price=420000, stock_qty=14, updated_at=NOW()",
-    l4_title: "Внешняя ERP продавца (1С / МойСклад XML-фид)",
-    l4_desc: "Автоматический обмен остатками каждые 15 минут, чтобы исключить продажу отсутствующего товара.",
-    endpoint: "PUT /api/v1/merchant/45/offers/bulk",
-    req: { merchant_id: 45, warehouse_id: "WH-01", offers: [{ sku_id: "IPH16-128", price: 420000, stock_qty: 14 }] },
-    res_ok: { updated: 1, rejected: 0, search_index_synced: true },
-    res_err: { error_code: "FEED_SCHEMA_INVALID", http_status: 400, message: "Отрицательный остаток или пустая цена в XML" },
-    err_code: "400 Bad Request",
-    fallback: "Запасной сценарий: невалидные позиции не ломают весь прайс, а остаются на старых остатках; продавцу приходит пуш со списком строк с ошибкой."
+    label: "3. Остатки 1С: XML kaspishopping.xsd",
+    l1_tag: "Продавец (1С / МойСклад)",
+    l1_title: "ERP мерчанта (1С / МойСклад) -> Парсер каталога Kaspi",
+    l1_desc: "В реальном Kaspi Магазине остатки и цены по городам обновляются не через REST, а через асинхронный XML-прайс по схеме kaspishopping.xsd.",
+    l2_title: "Кабинет продавца (kaspi.kz/mc): Прайс-лист и Склады",
+    l2_desc: "Мерчант указывает URL XML-фида, привязывает склады (storeId='PP1') и видит журнал загрузки и отклоненные SKU.",
+    l3_title: "Сервис каталога и асинхронного парсинга фидов",
+    l3_desc: "По расписанию (polling) забирает XML-файл, валидирует XSD-схему, обновляет stockCount и cityprices (например, 750000000 = Алматы).",
+    l3_db: "DB offers: sku='IPH16-128', merchant_id='M-441', storeId='PP1', stockCount=14, cityId='750000000', price=420000",
+    l4_title: "Внешняя ERP продавца (1С / МойСклад) — хостинг XML-прайса",
+    l4_desc: "Из-за polling-интервала между офлайн-продажей в магазине и забором XML возникает риск оверселла.",
+    endpoint: "POLLING GET https://erp.merchant.kz/feeds/kaspi_catalog.xml (XSD: kaspishopping.xsd)",
+    req: "<kaspi_catalog xmlns=\"kaspiShopping\">\n  <company>TOO Example</company>\n  <merchantid>M-441</merchantid>\n  <offers>\n    <offer sku=\"IPH16-128\">\n      <availabilities>\n        <availability available=\"yes\" storeId=\"PP1\" preOrder=\"0\">\n          <stockCount>14</stockCount>\n        </availability>\n      </availabilities>\n      <cityprices><price cityId=\"750000000\">420000</price></cityprices>\n    </offer>\n  </offers>\n</kaspi_catalog>",
+    res_ok: {
+      feed_status: "IMPORTED",
+      offers_updated: 148,
+      offers_rejected: 0,
+      next_poll_in_min: 15
+    },
+    res_err: {
+      feed_status: "STALE_STOCK_OVERSELL",
+      http_status: 409,
+      detail: "Товар продан в офлайне до очередного забора XML — заказ отменен мерчантом, риск штрафа рейтинга в mc.shop.kaspi.kz"
+    },
+    err_code: "409 Oversell Risk",
+    fallback: "Запасной сценарий: невалидные позиции не ломают весь прайс; для защиты рейтинга 1С держит страховой буфер остатка (stockCount - 1) для ходовых SKU."
   },
   {
-    id: "seller_payout",
+    id: "pos_acquiring_knp",
     side: "seller",
-    label: "Продавец: Отгрузка и выплата",
-    l1_tag: "Продавец",
-    l1_title: "Продавец (упаковка и передача курьеру)",
-    l1_desc: "Мерчант подтверждает заказ, печатает накладную и передает посылку в Kaspi Доставку.",
-    l2_title: "Кабинет продавца: Заказы на передачу и Финансы",
-    l2_desc: "После выдачи заказа клиенту продавец видит удержанную комиссию и зачисление на счет.",
-    l3_title: "Сервис биллинга и расчетов (Merchant Billing)",
-    l3_desc: "Рассчитывает комиссию маркетплейса и доставку, формирует платежное поручение и выписывает ЭСФ.",
-    l3_db: "DB payouts: payout_id=3310, merchant_id=45, gross=420000, commission=46200, net_sum=373800",
-    l4_title: "Банковское ядро Kaspi Pay + ИС ЭСФ (налоговая)",
-    l4_desc: "Перевод чистой выручки на расчетный счет ИП/ТОО и отправка электронной счет-фактуры.",
-    endpoint: "POST /api/v1/merchant/45/payouts/settle",
-    req: { order_id: 88412, merchant_id: 45, gross_kzt: 420000, commission_rate: 0.11 },
-    res_ok: { payout_id: 3310, net_kzt: 373800, esf_status: "SENT", settled_to: "KZ44722S0000123456" },
-    res_err: { error_code: "ESF_GATEWAY_TIMEOUT", http_status: 504, message: "Портал ИС ЭСФ не отвечает более 10 секунд" },
-    err_code: "504 Timeout",
-    fallback: "Запасной сценарий: деньги зачисляются продавцу без задержки, а отправка ЭСФ ставится в очередь повторных попыток (retry) с уведомлением бухгалтеру."
+    label: "4. Smart POS (:8080) и Клиринг КНП",
+    l1_tag: "Офлайн-эквайринг + Казначейство",
+    l1_title: "Касса 1С -> Kaspi Smart POS (:8080) -> Выписка pay.kaspi.kz",
+    l1_desc: "1С отправляет сумму на Smart POS в локальной сети (HTTPS :8080), оплата идет по одному из 4 рельсов (On-Us, Единый QR НБК, МПС, Alaqan), а клиринг садится в pay.kaspi.kz по КНП.",
+    l2_title: "Kaspi Pay App / Smart POS + Web-казначейство (pay.kaspi.kz/account и /sales)",
+    l2_desc: "В /sales видны все 10 типов оплаты; в /account — раздельные проводки от 3 юрлиц по КНП 190, 851, 858, 421 и экспорт MT940 / 1С.",
+    l3_title: "Процессинг Kaspi Pay + Клиринг 3 юрлиц + Kaspi ОФД",
+    l3_desc: "Возврат разрешен строго на исходный рельс оплаты. Чек уходит в КГД через Kaspi ОФД с кодами маркировки НКТ.",
+    l3_db: "DB ledger_knp: KNP_190=+420000 (AO Kaspi Bank), KNP_851=-4000 (TOO Kaspi Pay), KNP_858=-2500 (AO Kaspi.kz)",
+    l4_title: "НПК / НБК МСМП (Единый QR) + Visa/MC IPS + КГД МФ РК (ОФД)",
+    l4_desc: "On-Us идет внутри АО Kaspi Bank без interchange; карты других банков и Единый QR маршрутизируются через МПС и шлюз НБК.",
+    endpoint: "POST https://192.168.1.45:8080/v2/payment/create (Local Smart POS HTTPS API)",
+    req: {
+      headers: { accesstoken: "<pos_terminal_access_token>" },
+      amount: 420000,
+      ownCheque: false,
+      fiscalization: "KASPI_OFD"
+    },
+    res_ok: {
+      processId: "pos-994182",
+      status: "SUCCESS",
+      rail: "KASPI_QR_ON_US",
+      ofd_receipt: "https://ofd.kaspi.kz/check/994182",
+      clearing_knp: { "190": "+420000 (АО Kaspi Bank)", "851": "-3990 (ТОО Kaspi Pay)" }
+    },
+    res_err: {
+      processId: "pos-994182",
+      http_status: 504,
+      error: "POS_NETWORK_TIMEOUT",
+      detail: "Смена DHCP IP или обрыв Wi-Fi до Smart POS (:8080) — статус списания неизвестен"
+    },
+    err_code: "504 POS Timeout",
+    fallback: "Запасной сценарий: терминалу назначается статический IP; касса 1С не создает повторный платеж, а вызывает actualize по processId, чтобы исключить двойное списание."
   }
 ];
 
@@ -397,7 +467,7 @@ function renderArch() {
   document.getElementById("l4-status").textContent = fail ? "СБОЙ" : "ОК";
 
   document.getElementById("api-endpoint").textContent = sc.endpoint;
-  document.getElementById("api-req").textContent = JSON.stringify(sc.req, null, 2);
+  document.getElementById("api-req").textContent = typeof sc.req === "string" ? sc.req : JSON.stringify(sc.req, null, 2);
   document.getElementById("api-res").textContent = JSON.stringify(fail ? sc.res_err : sc.res_ok, null, 2);
 
   const badge = document.getElementById("http-badge");
